@@ -55,6 +55,12 @@
 - `distill.batchConvs`：每批会话数。
 - `deepseek.profile`：DeepSeek 专用 Chrome 登录态目录。
 
+## 运行与存储
+
+- 默认**每月一次**（由 DSH 自动化任务调度）；验证期可临时提高频率。
+- 每次运行先按账本哈希判重，无新原话就不调模型；DeepSeek 导出未变化时连下载也跳过。
+- 存储保留：新导出确认包含旧导出全部会话后，删除旧的 zip 与解压目录；当前每源保留最新一份。
+
 ## 账本与回溯
 
 - 账本按来源分开：`profile/imports/chatgpt/ledger.jsonl`、`profile/imports/deepseek/ledger.jsonl`，每行一条已导入的用户原话（会话 ID、标题、原话时间、哈希、导入时间、runId）。
@@ -103,6 +109,7 @@ node smoke.mjs
 
 ## 版本
 
+- **v1.4.0**（2026-11-30）：真实运行验证后的稳定版——DeepSeek 导出未变化时**跳过下载**（省 ~100 MB/次）；修复导入汇报的导出大小与新增原话数；账本/溯源/回溯链路验证通过。
 - **v1.1.0**（2026-11-25）：两个来源统一**原话级账本**（`profile/imports/<来源>/`），新增回溯脚本 `trace-ledger`；ChatGPT 老会话里新增的问答也能只导入新增部分。
 - **v1.0.1**（2026-11-24）：DeepSeek 源改为**原话级去重**（不再按日期/会话 id 猜测），新增 `turn-corpus`、历史语料种子与离线建集脚本。
 - **v1.0.0**（2026-11-24）：统一 ChatGPT 与 DeepSeek 两个来源；插件更名为 `dsh-chat-to-memory`；新增 `import_deepseek` 与 DeepSeek 解析器。

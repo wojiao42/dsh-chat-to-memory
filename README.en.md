@@ -55,6 +55,12 @@ When there is no new export or no new conversation, the pipeline skips automatic
 - `distill.batchConvs`: conversations per batch.
 - `deepseek.profile`: directory of the dedicated Chrome login state for DeepSeek.
 
+## Operation and storage
+
+- Runs **once a month** by default (scheduled through DSH automation); the frequency can be raised temporarily during validation.
+- Every run deduplicates by the ledger first; without new messages no model is called, and for DeepSeek an unchanged export skips the download too.
+- Retention: once a new export is confirmed to contain every conversation of the old one, the old archive and extraction directory are removed; one latest copy is kept per source.
+
 ## Ledger and tracing
 
 - Ledgers are kept per source: `profile/imports/chatgpt/ledger.jsonl` and `profile/imports/deepseek/ledger.jsonl`; each line records one imported user message (conversation ID, title, original timestamp, hash, import time, runId).
@@ -103,6 +109,7 @@ node smoke.mjs
 
 ## Version
 
+- **v1.4.0** (2026-11-30): stability release after production runs — DeepSeek downloads are skipped when the export is unchanged (~100 MB saved per run); import reports now show the archive size and the number of new messages; ledger, provenance and tracing verified.
 - **v1.1.0** (2026-11-25): both sources share a message-level ledger (`profile/imports/<source>/`) and a `trace-ledger` tool; new questions in existing ChatGPT conversations are imported without re-importing the whole conversation.
 - **v1.0.1** (2026-11-24): DeepSeek source deduplicates at the message level (no date/conversation-ID guessing); adds `turn-corpus`, corpus seeding and an offline dataset builder.
 - **v1.0.0** (2026-11-24): unifies ChatGPT and DeepSeek sources; renamed to `dsh-chat-to-memory`; adds `import_deepseek` and the DeepSeek parser.

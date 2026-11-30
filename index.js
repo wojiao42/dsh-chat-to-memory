@@ -490,6 +490,7 @@ export function apply(ctx, config = {}) {
             );
           }
           if (v.stage === 'no-new') return textOut('DeepSeek 本次无新会话（已跳过蒸馏）。');
+          if (v.stage === 'no-change') return textOut('DeepSeek 导出与上次相同（未变化），已跳过下载与蒸馏。');
           if (v.stage === 'export-pending') return textOut(`DeepSeek 导出还没生成：${v.error || '稍后重试即可'}`);
           if (v.error) return textOut(`DeepSeek 导入失败（${v.stage}）：${v.error}`);
           return textOut(`DeepSeek 导入结束：${JSON.stringify(v).slice(0, 300)}`);
