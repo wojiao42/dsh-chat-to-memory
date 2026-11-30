@@ -615,7 +615,7 @@ export function apply(ctx, config = {}) {
             const w = v.merge?.written || {};
             return textOut(
               `导入完成：\n导出：${v.export?.zipName || '?'}（${v.export?.sizeMB || '?'} MB，${v.export?.conversations ?? '?'} 会话）\n` +
-                `新增：${v.scan?.newConversations ?? '?'} 会话 / ${v.scan?.newUserTurns ?? '?'} 原话\n` +
+                `新增：${v.scan?.newConversations ?? '?'} 会话 / ${v.scan?.newTurns ?? '?'} 原话\n` +
                 `蒸馏：${v.distill?.itemCount ?? '?'} 条候选（跳过 ${v.distill?.skippedBatches ?? 0} 批）\n` +
                 `合并：memory ${w.memory ?? '?'} · interests ${w.interests ?? '?'} · profile ${w.profile ?? '?'} · 待审 ${v.merge?.pending ?? '?'} · 重复 ${v.merge?.duplicates ?? '?'}\n` +
                 `报告：${v.merge?.report || v.candidates || '(未生成)'}`,
@@ -644,8 +644,8 @@ export function apply(ctx, config = {}) {
         const s = scan(cwd, { exportRoot, write: true });
         if (!s.ok) return { ok: false, stage: s.reason || 'scan-failed', error: String(s.message || '扫描失败') };
         const exportInfo = {
-          zipName: (s.exportDir || '').split(/[\\/]/).pop() ? `chatgpt-export-${s.exportDate}.zip` : '?',
-          sizeMB: '',
+          zipName: parsed.zipPath ? basename(parsed.zipPath) : `chatgpt-export-${s.exportDate}.zip`,
+          sizeMB: (() => { try { return (statSync(parsed.zipPath).size / 1048576).toFixed(1); } catch { return ''; } })(),
           conversations: s.conversations,
         };
         if (s.newConversations === 0) {
