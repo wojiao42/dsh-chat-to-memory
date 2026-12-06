@@ -14,6 +14,21 @@
 //   node weekly.mjs --force     忽略 7 天频率，强制触发新导出
 //   node weekly.mjs --check-only 只查邮件，不触发新导出
 import fs from 'node:fs';
+
+/** 宿主内 process.execPath 可能是 Electron：显式找 node.exe 来跑子脚本。 */
+function resolveNodeExe() {
+  const cands = [
+    process.env.DSH_NODE_EXE,
+    'D:\\DeepSeekHarness-1\\home\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\node\\bin\\node.exe',
+    'D:\\DeepSeekHarness\\home\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\node\\bin\\node.exe',
+  ].filter(Boolean);
+  for (const p of cands) {
+    try {
+      if (/node(\.exe)?$/i.test(p) && fs.existsSync(p)) return p;
+    } catch {}
+  }
+  return process.execPath;
+}
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -199,7 +214,7 @@ async function tryDownloadPending(state) {
 async function triggerExport() {
   result.stage = 'trigger';
   say('触发新的数据导出请求…');
-  const { stdout } = await execFileP(process.execPath, [path.join(import.meta.dirname, 'export.mjs'), '--yes'], {
+  const { stdout } = await execFileP(resolveNodeExe(), [path.join(import.meta.dirname, 'export.mjs'), '--yes'], {
     timeout: 300000,
   });
   let parsed = null;

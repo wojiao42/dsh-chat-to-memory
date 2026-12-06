@@ -26,12 +26,12 @@ import { spawnSync } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { runWeekly } from './lib/export-run.mjs';
-import { distillDataset } from './lib/distill.mjs';
-import { mergeCandidates } from './lib/merge.mjs';
-import { parseLastJson } from './lib/export-run.mjs';
-import { filterByLedger, loadLedger, recordRun, traceLedger, SOURCES } from './lib/ledger.mjs';
-import { lookupProvenance, recordProvenance } from './lib/provenance.mjs';
+import { runWeekly } from './lib/export-run.mjs?v=20261206';
+import { distillDataset } from './lib/distill.mjs?v=20261206';
+import { mergeCandidates } from './lib/merge.mjs?v=20261206';
+import { parseLastJson } from './lib/export-run.mjs?v=20261206';
+import { filterByLedger, loadLedger, recordRun, traceLedger, SOURCES } from './lib/ledger.mjs?v=20261206';
+import { lookupProvenance, recordProvenance } from './lib/provenance.mjs?v=20261206';
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 

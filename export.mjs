@@ -100,33 +100,47 @@ async function clickExportConfirm() {
 
 /** 出现验证码页就自动重新认证；成功返回 true */
 async function completeReauth() {
+  // 登录页可能是新标签页：在所有页面里找验证码输入框，必要时点「Continue with email」
+  const deadline = Date.now() + 120 * 1000;
+  let authPage = null;
   let codeInput = null;
-  for (let i = 0; i < 45; i++) {
-    await sleep(2000);
-    const inp = page.locator('input[name="code"], input[autocomplete="one-time-code"]').first();
-    if (await inp.count().catch(() => 0)) {
-      codeInput = inp;
-      break;
+  while (Date.now() < deadline) {
+    for (const p of ctx.pages()) {
+      if (apiHits.some((h) => h.status >= 200 && h.status < 300)) return false;
+      const inp = p.locator('input[name="code"], input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+      if (await inp.count().catch(() => 0)) {
+        authPage = p;
+        codeInput = inp;
+        break;
+      }
+      const emailBtn = p.getByRole("button", { name: /continue with email|try with email|email/i }).first();
+      if (await emailBtn.count().catch(() => 0)) {
+        await emailBtn.click({ timeout: 5000 }).catch(() => {});
+        await sleep(2000);
+      }
     }
-    // 已经回到设置页且拿到 2xx，说明不需要验证
-    if (apiHits.some((h) => h.status >= 200 && h.status < 300)) return false;
+    if (codeInput) break;
+    await sleep(2000);
   }
   if (!codeInput) return false;
   result.reauthStarted = true;
-  result.reauthUrl = page.url();
+  result.reauthUrl = authPage.url();
   const got = await readLoginCode();
-  if (!got) throw new Error('重新认证需要验证码，但没在 Gmail 找到验证码邮件');
+  if (!got) throw new Error("重新认证需要验证码，但没在 Gmail 找到验证码邮件");
   result.reauthCodeSource = got.subject;
   await codeInput.fill(got.code);
-  await page.getByRole('button', { name: /^continue$/i }).first().click({ timeout: 10000 }).catch(() => {});
+  await authPage.getByRole("button", { name: /^continue$/i }).first().click({ timeout: 10000 }).catch(() => {});
   for (let i = 0; i < 40; i++) {
     await sleep(2000);
-    if (/chatgpt\.com/.test(page.url()) && !/auth\.openai\.com/.test(page.url())) break;
+    if (/chatgpt\.com/.test(authPage.url()) && !/auth\.openai\.com/.test(authPage.url())) break;
   }
-  result.reauthDoneUrl = page.url();
+  result.reauthDoneUrl = authPage.url();
+  // 切回主页面继续导出
+  await page.bringToFront().catch(() => {});
+  await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+  await sleep(3000);
   return true;
 }
-
 async function waitAccepted(ms = 45000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
@@ -168,13 +182,30 @@ try {
         return false;
       });
       if (didReauth) {
-        // 重新认证后回到设置页，再点一次 Export → Confirm
+        // 重新认证后回到设置页，再点一次 Export → Confirm（可能需要重试 2 次）
         if (!/settings\/data-controls/.test(page.url())) {
           await page.goto('https://chatgpt.com/settings/data-controls', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
         }
         await sleep(4000);
-        result.retryConfirmButton = await clickExportConfirm();
-        accepted = await waitAccepted(45000);
+        result.retryAttempts = [];
+        // 优先处理「已打开的确认弹窗」：直接点 Confirm（不要再点 Export，会把弹窗换掉）
+        for (let i = 0; i < 3 && !accepted; i++) {
+          const dlg = page.locator('[role="dialog"], [role="alertdialog"]').first();
+          let clickedInDialog = null;
+          if (await dlg.count().catch(() => 0)) {
+            const b = dlg.getByRole('button', { name: /confirm/i }).first();
+            if (await b.count().catch(() => 0)) {
+              clickedInDialog = (await b.innerText().catch(() => '')).trim();
+              await b.click({ timeout: 8000 }).catch(() => {});
+            }
+          }
+          if (!clickedInDialog) {
+            result.retryConfirmButton = await clickExportConfirm();
+          }
+          accepted = await waitAccepted(45000);
+          result.retryAttempts.push({ attempt: i + 1, accepted: Boolean(accepted), dialogButton: clickedInDialog, exportButton: result.retryConfirmButton });
+          await sleep(2000);
+        }
       }
     }
 
