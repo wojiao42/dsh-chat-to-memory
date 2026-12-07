@@ -634,19 +634,23 @@ export function apply(ctx, config = {}) {
       async execute(args, exec) {
         const cwd = exec?.agent?.session?.header?.cwd || workdir;
         const exp = runWeekly({ pluginDir: PLUGIN_DIR, force: args.force === true });
-        if (!(exp.stage === 'done' || exp.downloaded === true)) {
+        // 即使本窗口没有触发/下载（例如导出已在别的窗口下载完），也扫描一次最新导出：
+        // 有新增就直接蒸馏，没有才按 stage 汇报。v1.4.2
+        const s = scan(cwd, { exportRoot, write: true });
+        if (!s.ok) return { ok: false, stage: s.reason || 'scan-failed', error: String(s.message || '扫描失败') };
+        if (!(exp.stage === 'done' || exp.downloaded === true) && !(s.newConversations > 0)) {
           return {
             ok: exp.ok !== false,
             stage: exp.stage || 'unknown',
             actions: exp.actions || [],
+            exportDate: s.exportDate,
+            scan: s,
             ...(exp.error ? { error: String(exp.error) } : {}),
           };
         }
-        const s = scan(cwd, { exportRoot, write: true });
-        if (!s.ok) return { ok: false, stage: s.reason || 'scan-failed', error: String(s.message || '扫描失败') };
         const exportInfo = {
-          zipName: parsed.zipPath ? basename(parsed.zipPath) : `chatgpt-export-${s.exportDate}.zip`,
-          sizeMB: (() => { try { return (statSync(parsed.zipPath).size / 1048576).toFixed(1); } catch { return ''; } })(),
+          zipName: exp.zipPath ? basename(exp.zipPath) : `chatgpt-export-${s.exportDate}.zip`,
+          sizeMB: (() => { try { return (statSync(exp.zipPath).size / 1048576).toFixed(1); } catch { return ''; } })(),
           conversations: s.conversations,
         };
         if (s.newConversations === 0) {
