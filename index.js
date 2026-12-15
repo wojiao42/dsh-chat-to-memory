@@ -25,6 +25,7 @@ import {
 import { spawnSync } from 'node:child_process';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { runWeekly } from './lib/export-run.mjs?v=20261206';
 import { distillDataset } from './lib/distill.mjs?v=20261206';
@@ -306,7 +307,7 @@ export function apply(ctx, config = {}) {
   };
   const autoMerge = config.autoMerge !== false;
   const deepseekProfile = config.deepseek?.profile || 'D:\\ChatGPT-Backups\\profile-deepseek';
-  const profileDir = process.env.DSH_PROFILE_DIR || 'D:\\DeepSeekHarness-1\\home\\profiles\\desktop';
+      const profileDir = process.env.DSH_PROFILE_DIR || join(process.env.DSH_HOME || homedir(), 'profiles', 'desktop');
   const pathsFor = (agent) => resolvePaths(agent?.session?.header?.cwd || config.cwd, exportRoot);
 
   ctx.tools.register(
@@ -674,4 +675,3 @@ export function apply(ctx, config = {}) {
     }),
   );
 }
-
