@@ -1,5 +1,7 @@
 # dsh-chat-to-memory
 
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
+
 [简体中文](README.md)
 
 Imports **official ChatGPT and DeepSeek exports** into DeepSeek Harness local memory: trigger the export, fetch the download link, parse, dedupe by per-turn hash, distil with the host model, and merge into memory files. Everything runs inside the plugin; memory files are written by the memory plugin, not here.

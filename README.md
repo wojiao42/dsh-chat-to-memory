@@ -2,6 +2,8 @@
 
 [English](README.en.md)
 
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
+
 把 **ChatGPT / DeepSeek 网页端的官方导出**接进 DeepSeek Harness 的本地长期记忆：自动导出、下载、解析、按原话去重、蒸馏，再合并进记忆文件。全程在插件内完成，不直接改写记忆。
 
 当前版本：**v1.4.2**
