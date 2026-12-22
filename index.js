@@ -36,34 +36,47 @@ import { lookupProvenance, recordProvenance } from './lib/provenance.mjs?v=20261
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 
-/** 统一两个源的导入汇报口径：状态｜导出｜新增｜蒸馏｜合并｜去重标记（缺项写 n/a）。 */
+/** 两个源的自然语言汇报（信息对齐，语气保留各自风格）。 */
 function importReportText(source, v) {
   const isDs = source === 'deepseek';
+  const name = isDs ? 'DeepSeek' : 'ChatGPT';
   const d = v.deepseek || {};
   const exp = v.export || {};
   const scan = v.scan || {};
-  const stage = v.stage || 'unknown';
-  const mb = exp.sizeMB ?? (d.zipBytes ? (d.zipBytes / 1048576).toFixed(1) : null);
-  const totalConvs = exp.conversations ?? scan.conversations ?? d.sessions ?? null;
-  const withUser = isDs ? d.conversations ?? null : scan.conversations ?? exp.conversations ?? null;
-  const newConv = scan.newConversations ?? d.newConversations ?? null;
-  const newTurns = scan.newTurns ?? d.newUserTurns ?? null;
-  const dist = v.distill?.itemCount ?? null;
   const w = v.merge?.written || {};
-  const note = stage === 'skip' ? `（${(v.actions || []).slice(-1)[0] || '跳过'}）` : '';
-  const pkg = [mb != null ? `${mb} MB` : null, totalConvs != null ? `${totalConvs} 会话${withUser != null && withUser !== totalConvs ? `（含用户发言 ${withUser}）` : ''}` : null, exp.zipName || (v.exportDate ? `chatgpt-export-${v.exportDate}.zip` : null)].filter(Boolean).join(' / ');
-  const line = (k, val) => `${k}：${val ?? 'n/a'}`;
-  return textOut(
-    [
-      `导入（${isDs ? 'DeepSeek' : 'ChatGPT'}）：`,
-      line('状态', stage + note),
-      line('导出', pkg || null),
-      line('新增', newConv != null || newTurns != null ? `${newConv ?? 0} 会话 / ${newTurns ?? 0} 原话` : null),
-      line('蒸馏', dist != null ? `${dist} 条` : null),
-      line('合并', v.merge ? `memory ${w.memory ?? 0} / interests ${w.interests ?? 0} / profile ${w.profile ?? 0} / 待审 ${v.merge.pending ?? 0} / 重复 ${v.merge.duplicates ?? 0}` : null),
-      line('去重标记', v.markedTurns != null ? `${v.markedTurns} 条` : null),
-    ].join('\n'),
-  );
+  const stage = v.stage || 'unknown';
+
+  if (stage === 'imported') {
+    const mb = isDs ? (d.zipBytes ? (d.zipBytes / 1048576).toFixed(1) : null) : exp.sizeMB ?? null;
+    const pkg = isDs
+      ? `${mb ?? '?'} MB · ${d.sessions ?? '?'} 个会话（含用户发言 ${d.conversations ?? '?'} 个）`
+      : `${exp.zipName || '?'}（${mb ?? '?'} MB，${exp.conversations ?? '?'} 个会话）`;
+    return textOut(
+      `${name} 导入完成：` +
+        (isDs ? `下载 ${pkg}；` : `导出 ${pkg}；`) +
+        `新增 ${(isDs ? d.newConversations : scan.newConversations) ?? '?'} 个会话 / ${(isDs ? d.newUserTurns : scan.newTurns) ?? '?'} 条原话；` +
+        `蒸馏 ${v.distill?.itemCount ?? '?'} 条候选；` +
+        `合并 memory ${w.memory ?? '?'} / interests ${w.interests ?? '?'} / profile ${w.profile ?? '?'} / 待审 ${v.merge?.pending ?? '?'} / 重复 ${v.merge?.duplicates ?? '?'}；` +
+        `新标记 ${v.markedTurns ?? 0} 条原话。`,
+    );
+  }
+
+  if (stage === 'no-new') {
+    return textOut(
+      isDs
+        ? 'DeepSeek 本次无新会话（已跳过蒸馏）。'
+        : `ChatGPT 本次无新会话（导出 ${v.exportDate || scan.exportDate || '?'}，新增 0 会话 / 0 原话），跳过蒸馏。`,
+    );
+  }
+  if (stage === 'no-change') return textOut('DeepSeek 导出与上次相同（未变化），已跳过下载与蒸馏。');
+  if (stage === 'skip') {
+    const why = (v.actions || []).slice(-1)[0] || '未满足触发条件';
+    const pkg = v.exportDate || scan.exportDate ? `（当前导出 ${v.exportDate || scan.exportDate}，${scan.conversations ?? '?'} 个会话）` : '';
+    return textOut(`${name} 本次不导入：${why}${pkg}；无新增。`);
+  }
+
+  const tail = (v.actions || []).length ? `（${(v.actions || []).slice(-1).join('；')}）` : '';
+  return textOut(`${name} 本次未完成导入：${stage}${tail}。`);
 }
 
 /** 把已成功导入的数据集里的用户原话哈希追加进语料（下次按原话判重，不再靠日期/会话 id） */

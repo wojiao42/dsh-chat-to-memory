@@ -246,7 +246,7 @@ await check('parseLastJson 能从 weekly 输出里取最后一个 JSON', async (
 await check('import_run 在非 done 阶段不蒸馏（render 走窗口分支）', async () => {
   const r = { ok: true, stage: 'waiting-mail', actions: ['还没有就绪邮件'] };
   const render = tool('import_run').output.render({}, r).map((b) => b.text).join('\n');
-  assert.ok(render.includes('状态：waiting-mail'), '未走非 done 分支');
+  assert.ok(render.includes('本次未完成导入'), '未走非 done 分支');
 });
 
 await check('parseDeepseekDir 能把 DeepSeek 导出转成统一数据集', async () => {
