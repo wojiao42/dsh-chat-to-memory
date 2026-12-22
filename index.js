@@ -48,12 +48,15 @@ function importReportText(source, v) {
 
   if (stage === 'imported') {
     const mb = isDs ? (d.zipBytes ? (d.zipBytes / 1048576).toFixed(1) : null) : exp.sizeMB ?? null;
+    const days = isDs ? v.lastImportDays : v.prevDownloadDays;
+    const daysText = typeof days === 'number' && isFinite(days) ? `距上次${isDs ? '导入' : '下载'} ${days.toFixed(1)} 天；` : '';
     const pkg = isDs
       ? `${mb ?? '?'} MB · ${d.sessions ?? '?'} 个会话（含用户发言 ${d.conversations ?? '?'} 个）`
       : `${exp.zipName || '?'}（${mb ?? '?'} MB，${exp.conversations ?? '?'} 个会话）`;
     return textOut(
       `${name} 导入完成：` +
         (isDs ? `下载 ${pkg}；` : `导出 ${pkg}；`) +
+        daysText +
         `新增 ${(isDs ? d.newConversations : scan.newConversations) ?? '?'} 个会话 / ${(isDs ? d.newUserTurns : scan.newTurns) ?? '?'} 条原话；` +
         `蒸馏 ${v.distill?.itemCount ?? '?'} 条候选；` +
         `合并 memory ${w.memory ?? '?'} / interests ${w.interests ?? '?'} / profile ${w.profile ?? '?'} / 待审 ${v.merge?.pending ?? '?'} / 重复 ${v.merge?.duplicates ?? '?'}；` +
@@ -62,13 +65,19 @@ function importReportText(source, v) {
   }
 
   if (stage === 'no-new') {
+    const days = isDs ? v.lastImportDays : v.prevDownloadDays;
+    const daysText = typeof days === 'number' && isFinite(days) ? `，距上次${isDs ? '导入' : '下载'} ${days.toFixed(1)} 天` : '';
     return textOut(
       isDs
-        ? 'DeepSeek 本次无新会话（已跳过蒸馏）。'
-        : `ChatGPT 本次无新会话（导出 ${v.exportDate || scan.exportDate || '?'}，新增 0 会话 / 0 原话），跳过蒸馏。`,
+        ? `DeepSeek 本次无新会话${daysText}（已跳过蒸馏）。`
+        : `ChatGPT 本次无新会话（导出 ${v.exportDate || scan.exportDate || '?'}，新增 0 会话 / 0 原话${daysText}），跳过蒸馏。`,
     );
   }
-  if (stage === 'no-change') return textOut('DeepSeek 导出与上次相同（未变化），已跳过下载与蒸馏。');
+  if (stage === 'no-change') {
+    const days = v.lastImportDays;
+    const daysText = typeof days === 'number' && isFinite(days) ? `，距上次导入 ${days.toFixed(1)} 天` : '';
+    return textOut(`DeepSeek 导出与上次相同（未变化${daysText}），已跳过下载与蒸馏。`);
+  }
   if (stage === 'skip') {
     const why = (v.actions || []).slice(-1)[0] || '未满足触发条件';
     const pkg = v.exportDate || scan.exportDate ? `（当前导出 ${v.exportDate || scan.exportDate}，${scan.conversations ?? '?'} 个会话）` : '';
@@ -529,6 +538,11 @@ export function apply(ctx, config = {}) {
       },
       async execute(_args, exec) {
         const cwd = exec?.agent?.session?.header?.cwd || workdir;
+        let lastImportDays = null;
+        try {
+          const le = JSON.parse(readFileSync(join(cwd, 'profile', 'imports', 'deepseek', 'last-export.json'), 'utf8'));
+          if (le.at) lastImportDays = (Date.now() - Date.parse(le.at)) / 86400000;
+        } catch {}
         const script = join(PLUGIN_DIR, 'lib', 'deepseek-import.mjs');
         const env = {
           ...process.env,
@@ -548,9 +562,9 @@ export function apply(ctx, config = {}) {
             stage: 'spawn-failed',
             error: `deepseek-import.mjs 退出码 ${r.status}；输出尾部：${`${r.stdout || ''}${r.stderr || ''}`.slice(-500)}`,
           };
-        if (parsed.stage === 'need-login') return { ...parsed };
-        if (!parsed.ok || parsed.stage !== 'done') return { ...parsed };
-        if (!parsed.newConversations) return { ...parsed, stage: 'no-new' };
+        if (parsed.stage === 'need-login') return { ...parsed, lastImportDays };
+        if (!parsed.ok || parsed.stage !== 'done') return { ...parsed, lastImportDays };
+        if (!parsed.newConversations) return { ...parsed, stage: 'no-new', lastImportDays };
         const d = await distillDataset(ctx, parsed.datasetPath, { workdir: cwd, exportDate: parsed.datasetPath, ...distillConfig });
         const merged = autoMerge ? await mergeCandidates(cwd, d.file) : null;
         const recorded = merged && merged.ok !== false ? recordDatasetRun(cwd, 'deepseek', parsed.datasetPath) : { added: 0 };
@@ -564,6 +578,7 @@ export function apply(ctx, config = {}) {
           merge: merged,
           markedTurns,
           candidates: d.file,
+          lastImportDays,
         };
       },
     }),
@@ -649,6 +664,11 @@ export function apply(ctx, config = {}) {
       },
       async execute(args, exec) {
         const cwd = exec?.agent?.session?.header?.cwd || workdir;
+        let prevDownloadDays = null;
+        try {
+          const st = JSON.parse(readFileSync(join(exportRoot, 'state.json'), 'utf8'));
+          if (st.lastDownloadedAt) prevDownloadDays = (Date.now() - st.lastDownloadedAt) / 86400000;
+        } catch {}
         const exp = runWeekly({ pluginDir: PLUGIN_DIR, force: args.force === true });
         // 即使本窗口没有触发/下载（例如导出已在别的窗口下载完），也扫描一次最新导出：
         // 有新增就直接蒸馏，没有才按 stage 汇报。v1.4.2
@@ -661,6 +681,7 @@ export function apply(ctx, config = {}) {
             actions: exp.actions || [],
             exportDate: s.exportDate,
             scan: s,
+            prevDownloadDays,
             ...(exp.error ? { error: String(exp.error) } : {}),
           };
         }
@@ -685,6 +706,7 @@ export function apply(ctx, config = {}) {
           merge: merged,
           markedTurns: recorded.added,
           candidates: d.file,
+          prevDownloadDays,
         };
       },
     }),
