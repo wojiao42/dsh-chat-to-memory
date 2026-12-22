@@ -44,14 +44,14 @@ function importReportText(source, v) {
   const scan = v.scan || {};
   const stage = v.stage || 'unknown';
   const mb = exp.sizeMB ?? (d.zipBytes ? (d.zipBytes / 1048576).toFixed(1) : null);
-  const totalConvs = exp.conversations ?? d.sessions ?? null;
+  const totalConvs = exp.conversations ?? scan.conversations ?? d.sessions ?? null;
   const withUser = isDs ? d.conversations ?? null : scan.conversations ?? exp.conversations ?? null;
   const newConv = scan.newConversations ?? d.newConversations ?? null;
   const newTurns = scan.newTurns ?? d.newUserTurns ?? null;
   const dist = v.distill?.itemCount ?? null;
   const w = v.merge?.written || {};
   const note = stage === 'skip' ? `（${(v.actions || []).slice(-1)[0] || '跳过'}）` : '';
-  const pkg = [mb != null ? `${mb} MB` : null, totalConvs != null ? `${totalConvs} 会话${withUser != null && withUser !== totalConvs ? `（含用户发言 ${withUser}）` : ''}` : null, exp.zipName || null].filter(Boolean).join(' / ');
+  const pkg = [mb != null ? `${mb} MB` : null, totalConvs != null ? `${totalConvs} 会话${withUser != null && withUser !== totalConvs ? `（含用户发言 ${withUser}）` : ''}` : null, exp.zipName || (v.exportDate ? `chatgpt-export-${v.exportDate}.zip` : null)].filter(Boolean).join(' / ');
   const line = (k, val) => `${k}：${val ?? 'n/a'}`;
   return textOut(
     [
