@@ -57,9 +57,9 @@ function importReportText(source, v) {
       `${name} 导入完成：` +
         (isDs ? `下载 ${pkg}；` : `导出 ${pkg}；`) +
         daysText +
-        `新增 ${(isDs ? d.newConversations : scan.newConversations) ?? '?'} 个会话 / ${(isDs ? d.newUserTurns : scan.newTurns) ?? '?'} 条原话；` +
-        `蒸馏 ${v.distill?.itemCount ?? '?'} 条候选；` +
-        `合并 memory ${w.memory ?? '?'} / interests ${w.interests ?? '?'} / profile ${w.profile ?? '?'} / 待审 ${v.merge?.pending ?? '?'} / 重复 ${v.merge?.duplicates ?? '?'}；` +
+        `新增 ${(isDs ? d.newConversations : scan.newConversations) ?? '?'} 个会话、${(isDs ? d.newUserTurns : scan.newTurns) ?? '?'} 条原话；` +
+        `蒸馏出 ${v.distill?.itemCount ?? '?'} 条候选，其中写入 memory ${w.memory ?? '?'} 条、interests ${w.interests ?? '?'} 条、profile ${w.profile ?? '?'} 条；` +
+        `待审 ${v.merge?.pending ?? '?'} 条，重复 ${v.merge?.duplicates ?? '?'} 条；` +
         `新标记 ${v.markedTurns ?? 0} 条原话。`,
     );
   }
