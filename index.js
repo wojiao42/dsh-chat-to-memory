@@ -36,7 +36,7 @@ import { lookupProvenance, recordProvenance } from './lib/provenance.mjs?v=20261
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 
-/** 两个源的自然语言汇报（信息对齐，语气保留各自风格）。 */
+/** 统一口径的自然语言汇报（两源同一模板：导出/新增/蒸馏/合并/去重/距上次天数）。 */
 function importReportText(source, v) {
   const isDs = source === 'deepseek';
   const name = isDs ? 'DeepSeek' : 'ChatGPT';
@@ -45,46 +45,47 @@ function importReportText(source, v) {
   const scan = v.scan || {};
   const w = v.merge?.written || {};
   const stage = v.stage || 'unknown';
+  const fmt = (n) => (typeof n === "number" && Number.isFinite(n) ? n.toLocaleString("en-US") : null);
+  const totConv = isDs ? d.sessions ?? null : scan.conversations ?? exp.conversations ?? null;
+  const withUser = isDs ? d.conversations ?? null : scan.conversationsWithUser ?? null;
+  const userTurns = isDs ? d.userTurns ?? null : scan.userTurns ?? null;
+  const days = isDs ? v.lastImportDays : v.prevDownloadDays;
+  const daysText = typeof days === "number" && isFinite(days) ? `，距上次${isDs ? "导入" : "下载"} ${days.toFixed(1)} 天` : "";
+  const exportText = totConv != null
+    ? `导出 ${fmt(totConv)} 个会话` +
+      (withUser != null ? `（其中 ${fmt(withUser)} 个有用户发言` + (userTurns != null ? `，共 ${fmt(userTurns)} 条用户原话` : "") + "）" : "")
+    : null;
 
   if (stage === 'imported') {
     const mb = isDs ? (d.zipBytes ? (d.zipBytes / 1048576).toFixed(1) : null) : exp.sizeMB ?? null;
-    const days = isDs ? v.lastImportDays : v.prevDownloadDays;
-    const daysText = typeof days === 'number' && isFinite(days) ? `距上次${isDs ? '导入' : '下载'} ${days.toFixed(1)} 天；` : '';
-    const pkg = isDs
-      ? `${mb ?? '?'} MB · ${d.sessions ?? '?'} 个会话（含用户发言 ${d.conversations ?? '?'} 个）`
-      : `${exp.zipName || '?'}（${mb ?? '?'} MB，${exp.conversations ?? '?'} 个会话）`;
+    const pkg = isDs ? `${mb ?? "?"} MB` : `${exp.zipName || "?"}（${mb ?? "?"} MB）`;
+    const newConv = isDs ? d.newConversations : scan.newConversations;
+    const newTurns = isDs ? d.newUserTurns : scan.newTurns;
     return textOut(
-      `${name} 导入完成：` +
-        (isDs ? `下载 ${pkg}；` : `导出 ${pkg}；`) +
-        daysText +
-        `新增 ${(isDs ? d.newConversations : scan.newConversations) ?? '?'} 个会话、${(isDs ? d.newUserTurns : scan.newTurns) ?? '?'} 条原话；` +
-        `蒸馏出 ${v.distill?.itemCount ?? '?'} 条候选，其中写入 memory ${w.memory ?? '?'} 条、interests ${w.interests ?? '?'} 条、profile ${w.profile ?? '?'} 条；` +
-        `待审 ${v.merge?.pending ?? '?'} 条，重复 ${v.merge?.duplicates ?? '?'} 条；` +
+      `${name} 导入完成：${isDs ? "下载" : "导出"} ${pkg}；` +
+        (exportText ? exportText + "；" : "") +
+        daysText.replace(/^，/, "") + (daysText ? "；" : "") +
+        `新增 ${fmt(newConv) ?? (newConv ?? "?")} 个会话、${fmt(newTurns) ?? (newTurns ?? "?")} 条原话；` +
+        `蒸馏出 ${v.distill?.itemCount ?? "?"} 条候选，其中写入 memory ${w.memory ?? "?"} 条、interests ${w.interests ?? "?"} 条、profile ${w.profile ?? "?"} 条；` +
+        `待审 ${v.merge?.pending ?? "?"} 条，重复 ${v.merge?.duplicates ?? "?"} 条；` +
         `新标记 ${v.markedTurns ?? 0} 条原话。`,
     );
   }
 
   if (stage === 'no-new') {
-    const days = isDs ? v.lastImportDays : v.prevDownloadDays;
-    const daysText = typeof days === 'number' && isFinite(days) ? `，距上次${isDs ? '导入' : '下载'} ${days.toFixed(1)} 天` : '';
     return textOut(
-      isDs
-        ? `DeepSeek 本次无新会话${daysText}（已跳过蒸馏）。`
-        : `ChatGPT 本次无新会话（导出 ${v.exportDate || scan.exportDate || '?'}，新增 0 会话 / 0 原话${daysText}），跳过蒸馏。`,
+      `${name} 本次无新会话${daysText}${exportText ? "；" + exportText : ""}，跳过蒸馏。`,
     );
   }
   if (stage === 'no-change') {
-    const days = v.lastImportDays;
-    const daysText = typeof days === 'number' && isFinite(days) ? `，距上次导入 ${days.toFixed(1)} 天` : '';
-    return textOut(`DeepSeek 导出与上次相同（未变化${daysText}），已跳过下载与蒸馏。`);
+    return textOut(`DeepSeek 导出与上次相同（未变化）${daysText}，跳过下载与蒸馏。`);
   }
   if (stage === 'skip') {
     const why = (v.actions || []).slice(-1)[0] || '未满足触发条件';
-    const pkg = v.exportDate || scan.exportDate ? `（当前导出 ${v.exportDate || scan.exportDate}，${scan.conversations ?? '?'} 个会话）` : '';
-    return textOut(`${name} 本次不导入：${why}${pkg}；无新增。`);
+    return textOut(`${name} 本次不导入${daysText}：${why}${exportText ? "；" + exportText : ""}；无新增。`);
   }
 
-  const tail = (v.actions || []).length ? `（${(v.actions || []).slice(-1).join('；')}）` : '';
+  const tail = (v.actions || []).length ? `（${(v.actions || []).slice(-1).join("；")}）` : "";
   return textOut(`${name} 本次未完成导入：${stage}${tail}。`);
 }
 
@@ -298,6 +299,7 @@ export function scan(cwd, opts = {}) {
     exportDate: latest.name,
     conversations: conversations.length,
     userTurns,
+    conversationsWithUser: allConvs.filter((c) => c.messages.length > 0).length,
     alreadyProcessed,
     newConversations: picked.length,
     newTurns: picked.reduce((a, c) => a + c.messages.filter((m) => m.role === 'user').length, 0),
