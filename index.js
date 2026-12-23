@@ -82,7 +82,7 @@ function importReportText(source, v) {
   }
   if (stage === 'skip') {
     const why = (v.actions || []).slice(-1)[0] || '未满足触发条件';
-    return textOut(`${name} 本次不导入${daysText}：${why}${exportText ? "；" + exportText : ""}；无新增。`);
+    return textOut(`${name} 本次不导入：${why}${exportText ? "；" + exportText : ""}；无新增。`);
   }
 
   const tail = (v.actions || []).length ? `（${(v.actions || []).slice(-1).join("；")}）` : "";
@@ -299,7 +299,7 @@ export function scan(cwd, opts = {}) {
     exportDate: latest.name,
     conversations: conversations.length,
     userTurns,
-    conversationsWithUser: allConvs.filter((c) => c.messages.length > 0).length,
+    conversationsWithUser: allConvs.filter((c) => c.messages.some((m) => String(m.text || '').trim())).length,
     alreadyProcessed,
     newConversations: picked.length,
     newTurns: picked.reduce((a, c) => a + c.messages.filter((m) => m.role === 'user').length, 0),
