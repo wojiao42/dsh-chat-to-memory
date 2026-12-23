@@ -299,7 +299,7 @@ export function scan(cwd, opts = {}) {
     exportDate: latest.name,
     conversations: conversations.length,
     userTurns,
-    conversationsWithUser: allConvs.filter((c) => c.messages.some((m) => String(m.text || '').trim())).length,
+    conversationsWithUser: allConvs.filter((c) => c.messages.some((m) => m.role === 'user' && String(m.text || '').trim())).length,
     alreadyProcessed,
     newConversations: picked.length,
     newTurns: picked.reduce((a, c) => a + c.messages.filter((m) => m.role === 'user').length, 0),
