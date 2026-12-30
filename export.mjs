@@ -109,51 +109,82 @@ async function clickExportConfirm() {
   return clicked;
 }
 
-/** 出现验证码页就自动重新认证；成功返回 true */
+/** 自动重新认证：等 Cloudflare → 选 Continue with email → 读 Gmail 验证码 → 提交 → 回设置页。 */
 async function completeReauth() {
-  // 登录页可能是新标签页：在所有页面里找验证码输入框，必要时点「Continue with email」
-  const deadline = Date.now() + 120 * 1000;
+  const log = [];
+  const note = (m) => log.push(`${new Date().toISOString().slice(11, 19)} ${m}`);
+  const deadline = Date.now() + 180 * 1000;
   let authPage = null;
   let codeInput = null;
+  let cfReloads = 0;
+  let cfSince = 0;
   while (Date.now() < deadline) {
     for (const p of ctx.pages()) {
       if (apiHits.some((h) => isQueuedExport(h))) return false;
-      let inp = p.locator('input[name="code"], input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
-      if (!(await inp.count().catch(() => 0))) {
-        // 2026-12 新页面：只有「First, verify it's you」+ 一个可见 Code 输入框，属性不固定。
-        const bodyText = await p.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
-        if (/verify it's you|verification code|验证码/i.test(bodyText)) inp = p.getByRole('textbox').first();
+      const url = p.url();
+      const body = await p.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
+      if (/Performing security verification|Verifying you are human|Just a moment/i.test(body) || /\/cdn-cgi\/challenge/i.test(url)) {
+        if (!cfSince) cfSince = Date.now();
+        note(`CF check (${Math.round((Date.now() - cfSince) / 1000)}s) ${url.slice(0, 50)}`);
+        if (Date.now() - cfSince > 20000 && cfReloads < 2) {
+          cfReloads++;
+          cfSince = Date.now();
+          note('reload CF page');
+          await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        }
+        continue;
       }
-      if (await inp.count().catch(() => 0)) {
+      cfSince = 0;
+      if (/How do you want to log in/i.test(body)) {
+        const emailBtn = p.getByRole('button', { name: /continue with email/i }).first();
+        if ((await emailBtn.count().catch(() => 0)) && !(await emailBtn.isDisabled().catch(() => true))) {
+          note('click Continue with email');
+          await emailBtn.click({ timeout: 8000 }).catch((e) => note('email click err ' + String(e.message).slice(0, 60)));
+          await sleep(2000);
+        }
+        continue;
+      }
+      let inp = p.locator('input[name="code"], input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+      if (!(await inp.count().catch(() => 0)) && /verify it's you|verification code|验证码/i.test(body)) {
+        inp = p.getByLabel(/^code$/i).first();
+        if (!(await inp.count().catch(() => 0))) inp = p.getByRole('textbox').first();
+      }
+      if ((await inp.count().catch(() => 0)) && (await inp.isVisible().catch(() => false))) {
         authPage = p;
         codeInput = inp;
         break;
-      }
-      const emailBtn = p.getByRole("button", { name: /continue with email|try with email|email/i }).first();
-      if (await emailBtn.count().catch(() => 0)) {
-        await emailBtn.click({ timeout: 5000 }).catch(() => {});
-        await sleep(2000);
       }
     }
     if (codeInput) break;
     await sleep(2000);
   }
-  if (!codeInput) return false;
+  result.reauthLog = log.slice(-30);
+  if (!codeInput) {
+    result.reauthStage = 'no-code-input';
+    result.reauthDebug = log.slice(-8).join(' | ');
+    return false;
+  }
   result.reauthStarted = true;
   result.reauthUrl = authPage.url();
   const got = await readLoginCode();
-  if (!got) throw new Error("重新认证需要验证码，但没在 Gmail 找到验证码邮件");
+  if (!got) throw new Error('重新认证需要验证码，但没在 Gmail 找到验证码邮件');
   result.reauthCodeSource = got.subject;
   await codeInput.fill(got.code);
-  await authPage.getByRole("button", { name: /^continue$/i }).first().click({ timeout: 10000 }).catch(() => {});
-  for (let i = 0; i < 40; i++) {
+  await authPage.getByRole('button', { name: /^continue$/i }).first().click({ timeout: 10000 }).catch(() => {});
+  for (let i = 0; i < 45; i++) {
     await sleep(2000);
     if (/chatgpt\.com/.test(authPage.url()) && !/auth\.openai\.com/.test(authPage.url())) break;
   }
   result.reauthDoneUrl = authPage.url();
-  // 切回主页面继续导出
-  await page.bringToFront().catch(() => {});
-  await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+  if (/auth\.openai\.com/.test(authPage.url())) {
+    result.reauthStage = 'code-rejected-or-stuck';
+    result.reauthDebug = (await authPage.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '')).replace(/\s+/g, ' ').slice(0, 220);
+    return false;
+  }
+  if (authPage !== page) {
+    await page.bringToFront().catch(() => {});
+    await page.goto('https://chatgpt.com/settings/data-controls', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+  }
   await sleep(3000);
   return true;
 }
