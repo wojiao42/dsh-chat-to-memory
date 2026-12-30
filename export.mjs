@@ -118,7 +118,12 @@ async function completeReauth() {
   while (Date.now() < deadline) {
     for (const p of ctx.pages()) {
       if (apiHits.some((h) => isQueuedExport(h))) return false;
-      const inp = p.locator('input[name="code"], input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+      let inp = p.locator('input[name="code"], input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+      if (!(await inp.count().catch(() => 0))) {
+        // 2026-12 新页面：只有「First, verify it's you」+ 一个可见 Code 输入框，属性不固定。
+        const bodyText = await p.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
+        if (/verify it's you|verification code|验证码/i.test(bodyText)) inp = p.getByRole('textbox').first();
+      }
       if (await inp.count().catch(() => 0)) {
         authPage = p;
         codeInput = inp;
