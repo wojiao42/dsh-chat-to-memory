@@ -156,31 +156,66 @@ async function tryDownloadPending(state) {
     // 用浏览器上下文的网络栈直接取字节写盘，cookie 与页面的完全一致。
     // 下载最多重试 3 次：网络抖动（ETIMEDOUT/ECONNRESET）不等于链接失效，
     // 链接有效期约 24 小时，网络问题应保留 pending 下个窗口再试。
-    let resp = null;
-    let lastErr = null;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        resp = await page.context().request.get(link, { timeout: 600000 });
-        break;
-      } catch (e) {
-        lastErr = e;
-        say(`下载第 ${attempt} 次失败：${String((e && e.message) || e).split('\n')[0].slice(0, 160)}`);
-        if (attempt < 3) await page.waitForTimeout(4000);
+    let bytes = 0;
+    if (/chatgpt\.com\/data-export\/download/i.test(link)) {
+      // 2026-12 起的新邮件链接：chatgpt.com/data-export/download#id=...，由页面 JS 触发下载。
+      let saved = false;
+      let derr = null;
+      for (let attempt = 1; attempt <= 3 && !saved; attempt++) {
+        const dpage = await ctx.newPage();
+        try {
+          const dlP = dpage.waitForEvent('download', { timeout: 180000 });
+          await dpage.goto(link, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+          const d = await dlP;
+          const tmp = await d.path();
+          fs.copyFileSync(tmp, zipPath);
+          saved = true;
+        } catch (e) {
+          derr = e;
+          say(`页面下载第 ${attempt} 次失败：${String((e && e.message) || e).split('\n')[0].slice(0, 140)}`);
+          if (attempt < 3) await page.waitForTimeout(4000);
+        } finally {
+          await dpage.close().catch(() => {});
+        }
       }
+      if (!saved) return { downloaded: false, reason: 'download-error', error: String((derr && derr.message) || derr) };
+      bytes = fs.statSync(zipPath).size;
+      say(`已下载 ${path.basename(zipPath)}（${(bytes / 1048576).toFixed(1)} MB，页面触发）`);
+    } else {
+      // 旧格式：邮件里的 /backend-api/estuary/content/ 直链，直接用上下文的网络栈下载。
+      let resp = null;
+      let lastErr = null;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          resp = await page.context().request.get(link, { timeout: 600000 });
+          break;
+        } catch (e) {
+          lastErr = e;
+          say(`下载第 ${attempt} 次失败：${String((e && e.message) || e).split('\n')[0].slice(0, 160)}`);
+          if (attempt < 3) await page.waitForTimeout(4000);
+        }
+      }
+      if (!resp) {
+        return { downloaded: false, reason: 'download-error', error: String((lastErr && lastErr.message) || lastErr) };
+      }
+      if (!resp.ok()) {
+        const status = resp.status();
+        say(`下载失败：HTTP ${status}${status === 401 || status === 403 || status === 404 || status === 410 ? '（链接已过期/无权限）' : ''}`);
+        return { downloaded: false, reason: status >= 400 && status < 500 ? 'link-expired' : 'download-error' };
+      }
+      const body = await resp.body();
+      fs.writeFileSync(zipPath, body);
+      bytes = fs.statSync(zipPath).size;
+      say(`已下载 ${path.basename(zipPath)}（${(bytes / 1048576).toFixed(1)} MB）`);
     }
-    if (!resp) {
-      return { downloaded: false, reason: 'download-error', error: String((lastErr && lastErr.message) || lastErr) };
+
+    // 必须是 ZIP（PK\x03\x04）；HTML 页面（如登录页/设置页）一律判为失败，保留 pending。
+    const head = fs.readFileSync(zipPath).subarray(0, 4).toString('hex');
+    if (head !== '504b0304') {
+      say(`下载内容不是 ZIP（头部 ${head}，多半是 HTML 页面），丢弃并保留 pending`);
+      fs.rmSync(zipPath, { force: true });
+      return { downloaded: false, reason: 'download-error', error: 'downloaded content is not a zip (head ' + head + ')' };
     }
-    if (!resp.ok()) {
-      const status = resp.status();
-      say(`下载失败：HTTP ${status}${status === 401 || status === 403 || status === 404 || status === 410 ? '（链接已过期/无权限）' : ''}`);
-      // 4xx 视为链接失效；5xx/其它视为暂时性问题，保留 pending 重试
-      return { downloaded: false, reason: status >= 400 && status < 500 ? 'link-expired' : 'download-error' };
-    }
-    const body = await resp.body();
-    fs.writeFileSync(zipPath, body);
-    const bytes = fs.statSync(zipPath).size;
-    say(`已下载 ${path.basename(zipPath)}（${(bytes / 1048576).toFixed(1)} MB）`);
 
     result.stage = 'extract';
     const extractTo = path.join(EXTRACT_DIR, dateStr);
@@ -189,6 +224,10 @@ async function tryDownloadPending(state) {
 
     const conv = await countConversations(extractTo);
     const conversations = conv.count;
+    if (conversations === null || !conv.files.length) {
+      say('ZIP 里没找到任何会话文件，视为下载失败（保留 pending）');
+      return { downloaded: false, reason: 'download-error', error: 'zip has no conversation files' };
+    }
     if (conv.files.length) say(`会话文件：${conv.files.join('、')}`);
     const sha256 = crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex');
     const entry = {
@@ -247,6 +286,8 @@ try {
       result.stage = 'done';
       result.ok = true;
       result.downloaded = true;
+      result.zipPath = r.zipPath;
+      result.conversations = r.conversations;
     } else if (r.reason === 'download-error') {
       // 网络抖动：保留 pending（就绪邮件/链接通常还有效），下个窗口再试
       saveState(state);
