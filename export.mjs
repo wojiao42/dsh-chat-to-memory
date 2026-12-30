@@ -30,6 +30,10 @@ page.on('response', async (res) => {
   }
 });
 const sleep = (ms) => page.waitForTimeout(ms);
+
+  /** 是否真正的导出接口成功响应：/backend-api/accounts/data_export 且返回 JSON（HTML 页面不算）。 */
+  const isQueuedExport = (h) =>
+    /\/backend-api\/accounts\/data_export(\?|$)/.test(h.url) && h.status >= 200 && h.status < 300 && /^\s*[{[]/.test(String(h.body || '').trim());
 const bodyText = (n = 600) =>
   page.evaluate((len) => (document.body.innerText || '').replace(/\n{2,}/g, '\n').slice(0, len), n).catch(() => '');
 
@@ -77,7 +81,14 @@ async function readLoginCode() {
 
 /** 点 Export（若还有弹窗再点 Confirm） */
 async function clickExportConfirm() {
-  const btn = page.getByRole('button', { name: /export chatgpt account data|^export$/i }).first();
+  const row = page
+    .locator('div')
+    .filter({ hasText: 'Export data' })
+    .filter({ has: page.getByRole('button', { name: 'Export' }) })
+    .last();
+  const btn = (await row.count().catch(() => 0))
+    ? row.getByRole('button', { name: 'Export' }).first()
+    : page.getByRole('button', { name: /export chatgpt account data|^export$/i }).first();
   await btn.waitFor({ state: 'visible', timeout: 45000 });
   await btn.scrollIntoViewIfNeeded().catch(() => {});
   await btn.click({ timeout: 15000 }).catch(() => {});
@@ -106,7 +117,7 @@ async function completeReauth() {
   let codeInput = null;
   while (Date.now() < deadline) {
     for (const p of ctx.pages()) {
-      if (apiHits.some((h) => h.status >= 200 && h.status < 300)) return false;
+      if (apiHits.some((h) => isQueuedExport(h))) return false;
       const inp = p.locator('input[name="code"], input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
       if (await inp.count().catch(() => 0)) {
         authPage = p;
@@ -144,7 +155,7 @@ async function completeReauth() {
 async function waitAccepted(ms = 45000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    const hit = apiHits.filter((h) => /data_export|estuary/i.test(h.url)).find((h) => h.status >= 200 && h.status < 300);
+    const hit = apiHits.find((h) => isQueuedExport(h));
     if (hit) return hit;
     await sleep(1500);
   }
